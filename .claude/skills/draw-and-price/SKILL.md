@@ -47,13 +47,16 @@ For each piece answer: **What is it? Why is it here? What calls it? What does it
 
 Diagrams as code are text files that turn into pictures, so they can be reviewed and redrawn like code.
 
-**First choice: the `diagrams` Python library** (real AWS icons, PNG output):
+**First check if this computer can draw real AWS icons.** The `diagrams` Python library needs the Graphviz `dot`
+program, and the HQ Cloud Computer may not have it (and you cannot install system programs there):
+```bash
+dot -V
+```
+
+**If `dot -V` works: the `diagrams` library** (real AWS icons, PNG output):
 ```bash
 python3 -m pip install --user diagrams
-command -v dot || echo "Graphviz missing"
 ```
-`diagrams` needs Graphviz (`dot`). If it is missing and cannot be installed in this computer, use the fallback below.
-
 ```python
 # architecture/diagram.py  ->  python3 architecture/diagram.py  ->  architecture/novapay.png
 from diagrams import Diagram, Cluster, Edge
@@ -68,12 +71,14 @@ with Diagram("NovaPay", filename="architecture/novapay", show=False, direction="
     # risks: Edge(color="red") and a red label, e.g. EC2("old server\n(single point of failure)")
 ```
 
-The `diagrams` library needs Graphviz's `dot` program. Check first with `dot -V`. The HQ Cloud Computer may not have
-it (and you cannot install system packages there), so if `dot` is missing, go straight to the fallback.
-
-**Fallback: Mermaid** (GitHub shows it as a picture, no tools needed): a ` ```mermaid ` block in
-`architecture/diagram.md`, with a red `classDef risk` for the risks. For a PNG, render it with
-`npx -y @mermaid-js/mermaid-cli -i architecture/diagram.md -o architecture/novapay.png` (needs Node; skip if missing).
+**If `dot` is missing: Mermaid.** Write the diagram in `architecture/diagram.md` as a ` ```mermaid ` block
+(`flowchart LR`, a red `classDef risk` for the risks, a legend). GitHub shows it as a picture with no tools. For the
+PNG, render it with:
+```bash
+npx -y @mermaid-js/mermaid-cli -i architecture/diagram.md -o architecture/novapay.png
+```
+(For a `.md` input, mermaid-cli writes one image per diagram block, e.g. `novapay-1.png`.) If that also fails in
+this computer, the Mermaid diagram on GitHub is enough: say so in `ARCHITECTURE.md`.
 
 **The editable copy:** also write `architecture/novapay.drawio` (draw.io XML) so a human can move boxes around.
 draw.io has the AWS icons built in (shape names start with `mxgraph.aws4.`); keep it simple: one box per piece,

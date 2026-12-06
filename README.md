@@ -99,7 +99,7 @@ only the service names change.
 4. **Draw it, box by box.** As the agent discovers each piece, it adds it to the diagram (as code, with real AWS icons).
    Ask it why each piece exists.
 5. **Challenge it.** Point at each box and ask: "What happens if this one dies?" Let the agent redraw.
-6. **Price it.** Ask `cost-analyst` for a price table from the AWS Price List: per piece, per month, and which piece
+6. **Price it.** Ask `cost-analyst` for a price table (`architecture/PRICES.md`) from the AWS Price List: per piece, per month, and which piece
    costs the most.
 7. **The risks in red.** Every risk you found, marked in red on the diagram, with one sentence on what it would cost
    NovaPay if it happened.
@@ -107,7 +107,7 @@ only the service names change.
    words a CTO in her first month can read in five minutes.
 9. **Save your work.** The agent commits and pushes to your repo, explaining each Git step.
 
-**Done means:** the diagram (PNG + editable file), the price table and `ARCHITECTURE.md` are in your GitHub repo,
+**Done means:** the diagram (PNG + editable file), `architecture/PRICES.md` and `ARCHITECTURE.md` are in your GitHub repo,
 every risk is marked and explained, and nothing in AWS was changed.
 
 **Looking ahead:** in Module 2 you design three options for 10× growth, priced side by side. In the end you present
