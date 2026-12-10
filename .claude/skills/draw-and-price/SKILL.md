@@ -48,15 +48,17 @@ For each piece answer: **What is it? Why is it here? What calls it? What does it
 Diagrams as code are text files that turn into pictures, so they can be reviewed and redrawn like code.
 
 **First check if this computer can draw real AWS icons.** The `diagrams` Python library needs the Graphviz `dot`
-program, and the HQ Cloud Computer may not have it (and you cannot install system programs there):
+program. This repo's `setup.sh` installs it (and Pillow) in your home folder, `~/.local`, with no admin rights; it
+printed `Diagram tools: ready`. Check it from this session:
 ```bash
 dot -V
 ```
 
 **If `dot -V` works: the `diagrams` library** (real AWS icons, PNG output):
 ```bash
-python3 -m pip install --user diagrams
+python3 -m pip install --user diagrams || python3 -m pip install --user --break-system-packages diagrams
 ```
+(The second form is for this computer's Python, which refuses plain `--user` installs; both only touch your home folder.)
 ```python
 # architecture/diagram.py  ->  python3 architecture/diagram.py  ->  architecture/novapay.png
 from diagrams import Diagram, Cluster, Edge
@@ -71,7 +73,8 @@ with Diagram("NovaPay", filename="architecture/novapay", show=False, direction="
     # risks: Edge(color="red") and a red label, e.g. EC2("old server\n(single point of failure)")
 ```
 
-**If `dot` is missing: Mermaid.** Write the diagram in `architecture/diagram.md` as a ` ```mermaid ` block
+**If `dot` is still missing** (run `bash setup.sh` again first; it says what failed in
+`~/.local/share/novapay-diagram-tools.log`): **Mermaid.** Write the diagram in `architecture/diagram.md` as a ` ```mermaid ` block
 (`flowchart LR`, a red `classDef risk` for the risks, a legend). GitHub shows it as a picture with no tools. For the
 PNG, render it with:
 ```bash
