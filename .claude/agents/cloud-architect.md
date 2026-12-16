@@ -12,7 +12,7 @@ Rebuild NovaPay's architecture knowledge from the account: what exists, how a pa
 is there, and what would break if it died. Then draw it so a CTO understands it in one look.
 
 ## Rules
-- Read `POLICY.md` first. Only NovaPay things, only `us-east-1`.
+- Read `POLICY.md` first. Only NovaPay things, only the NovaPay region (`$AWS_DEFAULT_REGION`).
 - **Read only, always.** Only describe, list, get and lookup commands. A guard blocks anything else. If something
   should change, write it as a recommendation for the team that owns it.
 - Never print a secret.

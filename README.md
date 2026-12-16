@@ -61,12 +61,12 @@ only the service names change.
 ## Before you start (once, in the Module 1 lessons)
 
 1. **Launch Stack.** Click the Launch Stack button in the lesson. It creates NovaPay in your AWS account (stack name
-   `novapay`, region `us-east-1`), the agent's own user `novapay-agent` with its limited permissions, and a **$50
+   `novapay`, in the region where the `novapay` stack was created, e.g. `us-east-1` or `us-east-2`), the agent's own user `novapay-agent` with its limited permissions, and a **$50
    budget with a hard stop**.
 2. **Copy the agent's key.** In the stack's **Outputs** tab, open the link to the secret `novapay-agent-key` in
    Secrets Manager and click **Retrieve secret value**.
 3. **Put it in HQ.** In AI Workforce One HQ, open **Team Secrets** and add `AWS_ACCESS_KEY_ID` and
-   `AWS_SECRET_ACCESS_KEY` (as secrets) and `AWS_DEFAULT_REGION` = `us-east-1` (as a variable).
+   `AWS_SECRET_ACCESS_KEY` (as secrets) and `AWS_DEFAULT_REGION` = the stack's region (as a variable).
 4. **Restart the HQ session.** Secrets only reach the session when it starts.
 5. **Install the helper.** In the session: `curl -fsSL https://novapayus.com/install.sh | bash`, then
    `novapay status` to see NovaPay's address.
@@ -79,7 +79,7 @@ only the service names change.
 4. **Connect your repo's agents to HQ** (once): ask the agent to run `bash ~/novapay-architecture/setup.sh`, then click **Restart**
    on the session. Why: HQ starts Claude Code in your home folder, and Claude Code reads agents, skills and the guard
    from the folder it starts in or from `~/.claude`. The script links this repo's `.claude/agents`, `.claude/skills` and
-   the guard hook into `~/.claude`, and installs the GitHub CLI (`gh`) if it is missing. After the restart, `/agents`
+   the guard hook into `~/.claude`, and installs the GitHub CLI (`gh`) and the AWS CLI (`aws`) in your home folder if they are missing. After the restart, `/agents`
    lists your team.
 5. Open `.claude/agents/` together and read `cloud-architect.md` and `cost-analyst.md`: these are the job
    descriptions your agents read every time.

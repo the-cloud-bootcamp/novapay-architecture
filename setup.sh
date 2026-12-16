@@ -6,6 +6,7 @@
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # HQ runs Claude Code with CLAUDE_CONFIG_DIR set (/data/.claude-users/<id>/.claude): ~/.claude is NOT read there
+# (checked 07/12: agents linked into ~/.claude/agents were "not available" in a brand-new session)
 CL="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 mkdir -p "$CL/agents" "$CL/skills" "$HOME/.local/bin"
 
@@ -55,13 +56,44 @@ if ! command -v gh >/dev/null 2>&1 && [ ! -x "$HOME/.local/bin/gh" ]; then
   rm -rf "${T:?}"
   echo "Installed the GitHub CLI (gh $V) into ~/.local/bin"
 fi
-# Diagram tools: Graphviz (`dot`) + Pillow, so the draw-and-price skill draws real AWS icons with the `diagrams` library.
+# AWS CLI v2 (the agents' `aws ...` commands): AWS's official installer, in user space: the program in ~/.local/aws-cli,
+# the `aws` command in ~/.local/bin (your home folder survives a restart of the HQ Cloud Computer). No admin rights.
+# Safe to run again: skipped when `aws` is already there. Details go to ~/.local/share/novapay-aws-cli.log.
+mkdir -p "$HOME/.local/share"
+if ! command -v aws >/dev/null 2>&1 && [ ! -x "$HOME/.local/bin/aws" ]; then
+  echo "Installing the AWS CLI (about a minute)..."
+  case "$(uname -m)" in aarch64|arm64) AA=aarch64;; *) AA=x86_64;; esac
+  T="$(mktemp -d)"
+  {
+    curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-$AA.zip" -o "$T/awscliv2.zip" \
+      && python3 - "$T/awscliv2.zip" "$T" <<'PY' \
+      && "$T/aws/install" -i "$HOME/.local/aws-cli" -b "$HOME/.local/bin" --update
+# No `unzip` on this computer: Python unpacks the ZIP and keeps the files' run permissions.
+import os, sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as z:
+    for info in z.infolist():
+        path = z.extract(info, sys.argv[2])
+        mode = info.external_attr >> 16
+        if mode & 0o777:
+            os.chmod(path, mode & 0o777)
+PY
+  } >> "$HOME/.local/share/novapay-aws-cli.log" 2>&1 || true
+  rm -rf "${T:?}"
+  if [ -x "$HOME/.local/bin/aws" ]; then
+    echo "Installed the AWS CLI ($("$HOME/.local/bin/aws" --version 2>&1 | cut -d' ' -f1)) into ~/.local/bin"
+  else
+    echo "AWS CLI: not installed (details: ~/.local/share/novapay-aws-cli.log)"
+  fi
+fi
+# Diagram tools: Graphviz (`dot`) + the `diagrams` library and Pillow in their own Python venv, ~/.venvs/diagrams, so the
+# draw-and-price skill draws real AWS icons (this computer's Python refuses `pip install --user`; a venv needs no admin rights).
 # The HQ Cloud Computer has no root, no apt and no bzip2: micromamba is ONE static binary that installs conda-forge's
 # Graphviz into ~/.local/graphviz (your files only). Quiet: the details go to ~/.local/share/novapay-diagram-tools.log.
 # Safe to run again: each part is skipped when it is already there.
 export PATH="$HOME/.local/bin:$PATH"
 mkdir -p "$HOME/.local/share"; LOG="$HOME/.local/share/novapay-diagram-tools.log"
-command -v dot >/dev/null 2>&1 && python3 -c 'import PIL' >/dev/null 2>&1 || echo "Installing diagram tools (about a minute)..."
+DPY="$HOME/.venvs/diagrams/bin/python"
+command -v dot >/dev/null 2>&1 && "$DPY" -c 'import diagrams, PIL' >/dev/null 2>&1 || echo "Installing diagram tools (about a minute)..."
 {
   if ! command -v dot >/dev/null 2>&1; then
     if [ ! -x "$HOME/.local/bin/micromamba" ]; then
@@ -76,17 +108,15 @@ command -v dot >/dev/null 2>&1 && python3 -c 'import PIL' >/dev/null 2>&1 || ech
     done
     "$HOME/.local/bin/dot" -c || true   # register the output plugins (png, svg)
   fi
-  if ! python3 -c 'import PIL'; then
-    python3 -m pip install -q --user pillow || python3 -m pip install -q --user --break-system-packages pillow || true
-  fi
-  if [ -x "$HOME/.venvs/diagrams/bin/python" ]; then
-    "$HOME/.venvs/diagrams/bin/python" -c 'import PIL' || "$HOME/.venvs/diagrams/bin/python" -m pip install -q pillow || true
+  [ -x "$DPY" ] || python3 -m venv "$HOME/.venvs/diagrams" || true
+  if [ -x "$DPY" ]; then
+    "$DPY" -c 'import diagrams, PIL' || "$DPY" -m pip install -q diagrams pillow || true
   fi
 } >> "$LOG" 2>&1
 for rc in "$HOME/.bashrc" "$HOME/.profile"; do
   grep -q 'HOME/.local/bin' "$rc" 2>/dev/null || echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$rc"
 done
-if dot -V >/dev/null 2>&1 && python3 -c 'import PIL' >/dev/null 2>&1; then
+if dot -V >/dev/null 2>&1 && "$DPY" -c 'import diagrams, PIL' >/dev/null 2>&1; then
   echo "Diagram tools: ready"
 else
   echo "Diagram tools: not installed, diagrams will use Mermaid (details: ~/.local/share/novapay-diagram-tools.log)"

@@ -5,7 +5,8 @@ description: How to install and use the `novapay` helper command in the HQ sessi
 
 # The `novapay` command
 
-NovaPay itself was built by the **Launch Stack** button (a CloudFormation stack named `novapay` in `us-east-1`).
+NovaPay itself was built by the **Launch Stack** button (a CloudFormation stack named `novapay` in `us-east-1` or
+`us-east-2`: AWS opens some new accounts with only `us-east-2`).
 The `novapay` command is a small helper that runs in the HQ session and talks to that stack. You never need it to
 build NovaPay: it is for looking, loading module problems, and practice events.
 
@@ -16,7 +17,9 @@ aws sts get-caller-identity --query Arn --output text
 ```
 It must end in `user/novapay-agent`. If it says anything else, or "Unable to locate credentials", stop: the human
 must put the agent's key in HQ Team Secrets (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, variable
-`AWS_DEFAULT_REGION=us-east-1`) and **restart the HQ session** so the new secrets load.
+`AWS_DEFAULT_REGION` = the region of the `novapay` stack) and **restart the HQ session** so the new secrets load.
+`novapay status` finds the stack in `us-east-1` or `us-east-2` and says exactly what to set if the variable is
+missing or points to the other region.
 
 ## Install (once per HQ computer)
 
@@ -50,7 +53,7 @@ let the human type it.
 
 ### `novapay status`
 ```
-You are novapay-agent in account 123456789012, region us-east-1. OK.
+You are novapay-agent in account 123456789012, region us-east-2. OK.
 NovaPay: running · Module 1 · Track all
 Address: https://d1abcd2efgh3.cloudfront.net   (buy a coffee: https://d1abcd2efgh3.cloudfront.net/pay)
 Legacy server: stopped (i-0abc123def4567890) · stops itself after 30 idle minutes

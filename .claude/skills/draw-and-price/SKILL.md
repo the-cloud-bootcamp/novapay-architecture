@@ -48,19 +48,20 @@ For each piece answer: **What is it? Why is it here? What calls it? What does it
 Diagrams as code are text files that turn into pictures, so they can be reviewed and redrawn like code.
 
 **First check if this computer can draw real AWS icons.** The `diagrams` Python library needs the Graphviz `dot`
-program. This repo's `setup.sh` installs it (and Pillow) in your home folder, `~/.local`, with no admin rights; it
-printed `Diagram tools: ready`. Check it from this session:
+program. This repo's `setup.sh` installs it in your home folder, `~/.local`, and the `diagrams` library (with Pillow)
+in its own Python venv, `~/.venvs/diagrams`, with no admin rights; it printed `Diagram tools: ready`. Check both from
+this session:
 ```bash
-dot -V
+dot -V && ~/.venvs/diagrams/bin/python -c 'import diagrams' && echo ready
+```
+If `dot -V` works but the venv is missing, create it (only your home folder changes):
+```bash
+python3 -m venv ~/.venvs/diagrams && ~/.venvs/diagrams/bin/python -m pip install -q diagrams pillow
 ```
 
-**If `dot -V` works: the `diagrams` library** (real AWS icons, PNG output):
-```bash
-python3 -m pip install --user diagrams || python3 -m pip install --user --break-system-packages diagrams
-```
-(The second form is for this computer's Python, which refuses plain `--user` installs; both only touch your home folder.)
+**If `dot -V` works: the `diagrams` library** (real AWS icons, PNG output), run with the venv's Python:
 ```python
-# architecture/diagram.py  ->  python3 architecture/diagram.py  ->  architecture/novapay.png
+# architecture/diagram.py  ->  ~/.venvs/diagrams/bin/python architecture/diagram.py  ->  architecture/novapay.png
 from diagrams import Diagram, Cluster, Edge
 from diagrams.aws.network import CloudFront, APIGateway
 from diagrams.aws.compute import Lambda, EC2
@@ -94,21 +95,24 @@ Rules for the picture:
 
 ## 3. Price it
 
-From the **AWS Price List**, region `us-east-1`. Example, a small server per hour:
+From the **AWS Price List**, priced for your NovaPay's region (`$AWS_DEFAULT_REGION`, the region you launched the
+`novapay` stack in). The Price List API itself only answers in a few regions, so the call always goes to its `us-east-1`
+endpoint (`--region us-east-1`) and the `regionCode` filter picks your NovaPay's region. Example, a small server per hour:
 ```bash
 aws pricing get-products --region us-east-1 --service-code AmazonEC2 --max-results 1 \
   --filters Type=TERM_MATCH,Field=instanceType,Value=t4g.micro \
-            Type=TERM_MATCH,Field=location,Value="US East (N. Virginia)" \
+            Type=TERM_MATCH,Field=regionCode,Value="$AWS_DEFAULT_REGION" \
             Type=TERM_MATCH,Field=operatingSystem,Value=Linux \
             Type=TERM_MATCH,Field=tenancy,Value=Shared \
             Type=TERM_MATCH,Field=preInstalledSw,Value=NA \
             Type=TERM_MATCH,Field=capacitystatus,Value=Used \
   --query 'PriceList[0]' --output text > /tmp/price.json
-grep -o '"USD": "[0-9.]*"' /tmp/price.json
+python3 -c 'import json; p = json.load(open("/tmp/price.json")); [print(d["pricePerUnit"]["USD"], "USD per", d["unit"], "-", d["description"]) for t in p["terms"]["OnDemand"].values() for d in t["priceDimensions"].values()]'
 ```
+(It prints only the **on-demand** price; the same file also holds reserved prices, which are not what NovaPay pays.)
 Other service codes: `AmazonEC2` (servers, disks, public IPv4), `AWSLambda`, `AmazonDynamoDB`, `AmazonS3`,
 `AmazonCloudFront`, `AmazonApiGateway`, `AmazonCloudWatch`. `aws pricing describe-services --region us-east-1`
-lists them all.
+lists them all (same `us-east-1` endpoint, whatever your NovaPay's region).
 
 The price table (`architecture/PRICES.md`):
 

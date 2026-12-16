@@ -26,15 +26,16 @@ STUDENT_ONLY = (
 
 # Text patterns checked against the whole command line.
 BLOCKED_PATTERNS = [
-    (r"\bnovapay\s+reset\b",
-     "`novapay reset` rebuilds the current module from a clean copy. " + STUDENT_ONLY),
-    (r"\bnovapay\s+destroy\b",
-     "`novapay destroy` deletes everything NovaPay in your AWS account. " + STUDENT_ONLY),
-    (r"\bnovapay\s+handover\b",
-     "`novapay handover` changes who owns NovaPay's infrastructure. " + STUDENT_ONLY),
     (r"--no-preserve-root\b",
      "This would delete the whole computer, starting from the root folder /."),
 ]
+
+# `novapay <command>` only the human types (checked when novapay is the program being run).
+STUDENT_ONLY_NOVAPAY = {
+    "reset": "`novapay reset` rebuilds the current module from a clean copy. " + STUDENT_ONLY,
+    "destroy": "`novapay destroy` deletes everything NovaPay in your AWS account. " + STUDENT_ONLY,
+    "handover": "`novapay handover` changes who owns NovaPay's infrastructure. " + STUDENT_ONLY,
+}
 
 # AWS CLI calls blocked in every repo: (service, operation) -> reason.
 BLOCKED_AWS = {
@@ -50,7 +51,7 @@ BLOCKED_AWS = {
 }
 
 # Read-only verbs allowed when READ_ONLY_AWS is True.
-READ_ONLY_PREFIXES = ("describe-", "list-", "get-", "lookup-")
+READ_ONLY_PREFIXES = ("describe-", "list-", "get-", "lookup-", "head-")   # head-bucket / head-object only read metadata (T4 P2 take 09/12: the guard blocked `aws s3api head-bucket` on camera)
 READ_ONLY_SERVICES = ("sts", "pricing")
 # Global AWS CLI options that take a value (so the value is not the service name).
 GLOBAL_WITH_VALUE = {
@@ -59,7 +60,91 @@ GLOBAL_WITH_VALUE = {
     "--cli-binary-format",
 }
 
-SEGMENT_SPLIT = re.compile(r"&&|\|\||;|\||\n|\$\(|`|\(|\)")
+
+def _close_of(command, i):
+    """Index just after the `)` that closes the `$(` starting at command[i]."""
+    depth, j, quote = 0, i + 1, None
+    while j < len(command):
+        c = command[j]
+        if quote == "'":
+            quote = None if c == "'" else quote
+        elif c == "\\":
+            j += 1
+        elif quote == '"' and c == '"':
+            quote = None
+        elif quote is None and c in "'\"":
+            quote = c
+        elif quote is None and c == "(":
+            depth += 1
+        elif quote is None and c == ")":
+            depth -= 1
+            if depth == 0:
+                return j + 1
+        j += 1
+    return len(command)
+
+
+def split_command(command):
+    """Split a shell command line the way the shell does, quotes respected.
+
+    Returns (segments, substitutions): the simple commands separated by && || ; | & ( ) or a new line, and the
+    insides of every $(...) and `...` (the shell runs those too, also inside double quotes). Text inside quotes is
+    never split, so a commit message or a search pattern that mentions `aws` is just text (Carl's report 16/12:
+    `git commit -m "... (aws command only, ..."` and a find for "aws aws_completer" were blocked)."""
+    segments, subs, cur, quote, i, n = [], [], [], None, 0, len(command)
+
+    def flush():
+        s = "".join(cur).strip()
+        if s:
+            segments.append(s)
+        cur.clear()
+
+    while i < n:
+        c = command[i]
+        if quote == "'":                       # single quotes: everything is literal
+            cur.append(c)
+            quote = None if c == "'" else quote
+            i += 1
+            continue
+        if c == "\\":                          # an escaped character is literal: \( \; \|
+            cur.append(command[i:i + 2])
+            i += 2
+            continue
+        if command.startswith("$(", i) and not command.startswith("$((", i):
+            end = _close_of(command, i + 1)
+            subs.append(command[i + 2:end - 1])
+            cur.append("SUBST")
+            i = end
+            continue
+        if c == "`":
+            end = command.find("`", i + 1)
+            end = n if end < 0 else end
+            subs.append(command[i + 1:end])
+            cur.append("SUBST")
+            i = end + 1
+            continue
+        if quote == '"':
+            cur.append(c)
+            quote = None if c == '"' else quote
+            i += 1
+            continue
+        if c in "'\"":
+            quote = c
+            cur.append(c)
+            i += 1
+            continue
+        if c == "#" and (not cur or cur[-1].isspace()):   # a comment runs to the end of the line
+            end = command.find("\n", i)
+            i = n if end < 0 else end
+            continue
+        if c in ";|&()\n":
+            flush()
+            i += 1
+            continue
+        cur.append(c)
+        i += 1
+    flush()
+    return segments, subs
 
 
 def tokens_of(segment):
@@ -69,20 +154,44 @@ def tokens_of(segment):
         return segment.split()
 
 
-WRAPPERS = {"sudo", "env", "time", "nohup", "command", "exec", "xargs", "nice", "timeout", "watch"}
+# Programs that run the command that follows them, and which of their options take a value.
+WRAPPERS = {
+    "sudo": {"-u", "-g", "-C", "-h", "-p", "-U", "-r", "-t", "-D", "-R", "-T"},
+    "env": {"-u", "--unset", "-C", "--chdir"},
+    "time": {"-o", "-f", "--output", "--format"},
+    "nohup": set(), "exec": {"-a"}, "nice": {"-n", "--adjustment"},
+    "timeout": {"-s", "--signal", "-k", "--kill-after"},
+    "xargs": {"-I", "-n", "-P", "-d", "-L", "-a", "-E", "-s", "--max-args", "--max-procs", "--delimiter",
+              "--arg-file", "--max-lines", "--max-chars", "--eof"},
+    "watch": {"-n", "--interval", "-d"},
+    "command": set(), "stdbuf": {"-i", "-o", "-e"}, "ionice": {"-c", "-n", "-p"}, "chronic": set(),
+}
 SHELLS = {"bash", "sh", "zsh", "dash"}
 
 
 def command_position(toks):
-    """Drop `FOO=bar`, `sudo`, `env`, `timeout 30`... so toks[0] is the real program."""
+    """Drop `FOO=bar`, `sudo -u x`, `env`, `timeout 30`... so toks[0] is the program that really runs.
+    Options are skipped only right after a wrapper, never at the start of a plain segment."""
     toks = list(toks)
-    while toks:
-        t = toks[0]
-        if re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", t) or os.path.basename(t) in WRAPPERS \
-                or t.startswith("-") or re.match(r"^\d+[smhd]?$", t):
-            toks.pop(0)
-            continue
-        break
+    while toks and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", toks[0]):
+        toks.pop(0)
+    while toks and os.path.basename(toks[0]) in WRAPPERS:
+        name = os.path.basename(toks.pop(0))
+        if name == "command" and toks and toks[0] in ("-v", "-V"):
+            return []   # `command -v aws` only asks where aws is
+        with_value = WRAPPERS[name]
+        while toks:
+            t = toks[0]
+            if t == "--":
+                toks.pop(0)
+                break
+            if t in with_value:
+                toks = toks[2:]
+            elif t.startswith("-") or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", t) \
+                    or (name == "timeout" and re.match(r"^\d+(\.\d+)?[smhd]?$", t)):
+                toks.pop(0)
+            else:
+                break
     return toks
 
 
@@ -139,42 +248,65 @@ def check_aws(toks):
             or operation.startswith(READ_ONLY_PREFIXES)
             or operation in ("help", "wait")
             or (service == "s3" and operation == "ls")
+            or (service == "dynamodb" and operation in ("scan", "query", "batch-get-item"))   # reads (T4 P2 09/12: a blocked scan on camera)
             or (service == "configure" and operation in ("list", "get"))
         )
         if not allowed:
             return (
                 f"`aws {service} {operation}` is not a read-only command. In this module your "
                 "team only reads the account: use describe-*, list-*, get-*, "
-                "lookup-*, sts, pricing or ce get-*. If something must change, write it down "
+                "lookup-*, head-*, dynamodb scan/query, sts, pricing or ce get-*. If something must change, write it down "
                 "as a recommendation for the team that owns it."
             )
     return None
 
 
-READ_ONLY_NOVAPAY = re.compile(r"\bnovapay\s+(legacy|fire|module|deploy)\b")
+READ_ONLY_NOVAPAY = ("legacy", "fire", "module", "deploy")
+
+
+def check_novapay(toks):
+    """Check a `novapay <command> ...` call."""
+    if os.path.basename(toks[0]) != "novapay" or len(toks) < 2:
+        return None
+    sub = toks[1]
+    if sub in STUDENT_ONLY_NOVAPAY:
+        return STUDENT_ONLY_NOVAPAY[sub]
+    if READ_ONLY_AWS and sub in READ_ONLY_NOVAPAY:
+        return (f"`novapay {sub}` changes NovaPay (it starts, stops or changes things). "
+                "In this module your team only reads the account: `novapay status` is fine. "
+                "Write the change down as a recommendation for the team that owns it.")
+    return None
 
 
 def find_problem(command, depth=0):
     for pattern, reason in BLOCKED_PATTERNS:
         if re.search(pattern, command):
             return reason
-    if READ_ONLY_AWS:
-        m = READ_ONLY_NOVAPAY.search(command)
-        if m:
-            return (f"`novapay {m.group(1)}` changes NovaPay (it starts, stops or changes things). "
-                    "In this module your team only reads the account: `novapay status` is fine. "
-                    "Write the change down as a recommendation for the team that owns it.")
     if depth > 3:
         return None
-    for segment in SEGMENT_SPLIT.split(command):
+    segments, subs = split_command(command)
+    for inner in subs:   # $(...) and `...` run too
+        reason = find_problem(inner, depth + 1)
+        if reason:
+            return reason
+    for segment in segments:
         toks = command_position(tokens_of(segment))
         if not toks:
             continue
-        for check in (check_rm, check_aws):
-            reason = check(toks)
-            if reason:
-                return reason
-        # Look inside `bash -c "..."` and `eval "..."`.
+        runs = [toks]
+        # `find ... -exec aws ... \;` runs a program too.
+        if os.path.basename(toks[0]) == "find":
+            for i, t in enumerate(toks):
+                if t in ("-exec", "-execdir", "-ok", "-okdir") and i + 1 < len(toks):
+                    runs.append(command_position(toks[i + 1:]))
+        for run in runs:
+            if not run:
+                continue
+            for check in (check_rm, check_aws, check_novapay):
+                reason = check(run)
+                if reason:
+                    return reason
+        # Look inside `bash -c "..."`, `eval "..."`, `env -S "..."` and `watch "..."`.
         prog = os.path.basename(toks[0])
         inner = None
         if prog in SHELLS and "-c" in toks[1:]:
@@ -182,6 +314,8 @@ def find_problem(command, depth=0):
             inner = toks[i + 1] if i + 1 < len(toks) else None
         elif prog == "eval":
             inner = " ".join(toks[1:])
+        elif " " in toks[0]:   # `watch "aws ..."`, `env -S "aws ..."`: one string holding a whole command
+            inner = " ".join(toks)
         if inner:
             reason = find_problem(inner, depth + 1)
             if reason:

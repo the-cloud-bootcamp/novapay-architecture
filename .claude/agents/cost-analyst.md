@@ -11,7 +11,8 @@ Put an honest price on every piece of NovaPay and every design option, and expla
 
 ## Rules
 - Read `POLICY.md` first. **Read only.**
-- Prices come from the **AWS Price List** (`aws pricing get-products`, region `us-east-1`), never from memory. Show
+- Prices come from the **AWS Price List** (`aws pricing get-products --region us-east-1`: the Price List API only answers in a few regions, so it always
+  goes to `us-east-1`; filter on your NovaPay's region, `regionCode` = `$AWS_DEFAULT_REGION`), never from memory. Show
   the unit price and the math (size x unit price x hours).
 - Say what is an estimate and what it assumes (traffic, hours a server runs, data size).
 - Serverless pieces cost almost nothing when nobody uses them: show that, and show what changes at 10x traffic.
